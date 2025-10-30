@@ -1,0 +1,78 @@
+##签名相关
+unzip xxx.ipa
+查看 embedded.mobileprovision
+security cms -D -i xxx.app/embedded.mobileprovision
+查看签名信息
+codesign -dvv xxx.app
+
+##启动
+1、点击App，系统内核加载Mach-O文件（校验签名，Mach-O文件加载）
+2、dyld启动，Mach-O文件加载进内存，加载和链接所有依赖的库【cmd LC_LOAD_DYLINKER path /usr/lib/dyld】
+  2.1 加载主程序和所有依赖的动态库（.dylib, .framework）
+  2.2 符号绑定（Binding）、重定位（Rebasing）
+  2.3 执行 +load 方法
+  2.4 初始化 Objective-C 运行时 （类注册、方法列表、消息转发机制、Category）
+  2.5 最终跳转到 Main() 函数执行
+（https://opensource.apple.com/）
+3、Main函数执行 ApplicationMain(),RootVC\
+
+dyld shared cache（dyld共享缓存） 是一个将多个系统动态库（如 libSystem、libobjc、UIKit、Foundation 等）预先合并到一个大文件中的优化机制。[地址在 0x18xxxxxx 区间]
+
+##内存地址
+# 查看指定进程的内存映射
+vmmap -w $(pgrep YourApp)
+
+0x0000...	空指针保护区	NULL 指针访问崩溃
+0x1000...	主 App 二进制	MyApp, main()
+0x1100...	第三方 framework	Alamofire, Firebase
+0x1800...	dyld shared cache (__TEXT)	UIKit, Foundation, libobjc
+0x1C00...	dyld shared cache (__DATA)	GOT、懒绑定数据
+0x16FD...	栈（Stack）	局部变量、调用栈
+0x2000...	堆（Heap）	malloc, ARC 对象
+
+##LLVM
+Clang -> IR -> BitCode -> Mach-O
+1、前端-AST clang -Xclang -ast-dump -fsyntax-only main.m
+2、AST-IR clang -S -emit-llvm main.m -o main.ll
+3、LLVM opt
+4、Bitcode （LLVM IR 的序列化二进制形式（.bc 文件））
+5、LLVM后端-目标机器码 llc -march=arm64 main.ll -o main.s
+6、汇编器 → 目标文件（.o）【代码段（__text）数据段（__data） 符号表（Symbols）重定位信息（Relocations）】（clang -c MyClass.m -o MyClass.o）
+7、链接器（Linker, ld）→ 最终 Mach-O
+
+##Mach-O
+┌─────────────────────┐ ← 文件起始
+│   mach_header_64    │ ← 固定长度头部，描述文件基本信息[（otool -h YourApp.app/YourApp）]
+├─────────────────────┤
+│     Load Commands   │ ← 变长数组，指导系统如何加载程序
+│   (ncmds 个命令)     │   如：映射内存、依赖库、入口点等
+├─────────────────────┤
+│      Segments       │
+│                     │
+│   ┌─────────────┐   │
+│   │   __TEXT    │   │ ← 代码段（只读 + 可执行）
+│   │             │   │
+│   │  Sections:  │   │
+│   │   __text    │   │ ← 实际机器指令
+│   │   __objc_*  │   │ ← Objective-C 元数据
+│   │   __const   │   │
+│   └─────────────┘   │
+│                     │
+│   ┌─────────────┐   │
+│   │   __DATA    │   │ ← 数据段（可读写）
+│   │             │   │
+│   │  Sections:  │   │
+│   │   __data    │   │ ← 已初始化全局变量
+│   │   __bss     │   │ ← 未初始化数据（运行时分配）
+│   │   __la_symbol_ptr │ ← 懒绑定符号指针
+│   └─────────────┘   │
+│                     │
+│   ┌─────────────┐   │
+│   │ __LINKEDIT  │   │ ← 链接编辑信息（符号、签名等）
+│   │             │   │
+│   │  符号表、字符串表 │
+│   │  重定位信息、代码签名 │
+│   └─────────────┘   │
+└─────────────────────┘
+        ↓
+[    Code Signature   ] ← 文件末尾，由 LC_CODE_SIGNATURE 指向
