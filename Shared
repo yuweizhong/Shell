@@ -7,7 +7,7 @@ codesign -dvv xxx.app
 
 ##启动
 1、点击App，系统内核加载Mach-O文件（校验签名，Mach-O文件加载）
-2、dyld启动，Mach-O文件加载进内存，加载和链接所有依赖的库【cmd LC_LOAD_DYLINKER path /usr/lib/dyld】
+2、dyld启动，加载和链接所有依赖的库【cmd LC_LOAD_DYLINKER path /usr/lib/dyld】
   2.1 加载主程序和所有依赖的动态库（.dylib, .framework）
   2.2 符号绑定（Binding）、重定位（Rebasing）
   2.3 执行 +load 方法
